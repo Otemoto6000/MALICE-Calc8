@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Excel風YLRLカウンター</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* グリッドコンテナ全体の設定 */
+        .excel-grid {
+            display: grid;
+            /* 4つの列 (A, B, C, D) を均等に配置 */
+            grid-template-columns: repeat(4, 1fr);
+            /* 11つの行 (1〜11) を均等に配置 */
+            grid-template-rows: repeat(11, 1fr); 
+            
+            /* 修正点1: gapを相対的な単位 (vw) に変更 */
+            gap: 1vw; 
+            
+            /* 全体のパディングも相対的な単位に変更 */
+            padding: 1vw; 
+            
+            /* ビューポートの高さにぴったり合わせ、スクロールなしで収まるようにする */
+            height: 100vh; 
+            width: 100vw;  /* 画面の幅いっぱいでレスポンシブに対応 */
+            box-sizing: border-box; /* パディングを幅/高さに含める */
+            position: relative;
+        }
+
+        /* bodyのパディングをリセットし、box-sizingを統一 */
+        body {
+            padding: 0;
+            margin: 0;
+            box-sizing: border-box;
+            overflow: hidden; /* スクロール防止 */
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* セル内のボタンのスタイル */
+        .grid-button {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            
+            /* 修正点2: ボタンの標準フォントサイズを vw で設定 */
+            font-size: min(3.5vw, 1.25rem); /* モバイルではvw、大画面では1.25remが上限 */
+            
+            transition: all 0.15s;
+            cursor: pointer;
+            border: 1px solid #e5e7eb; /* グリッド線の代わり */
+            position: relative; /* 子要素のabsolute配置の基準 */
+            
+            /* 修正点3: パディングを vw で設定 */
+            padding: 1.5vw;
+            
+            line-height: 1.2;
+            text-align: center;
+            border-radius: 6px; /* 角を丸くする */
+        }
+
+        /* 押したときのホバー/アクティブ効果 */
+        .grid-button:hover:not(:disabled) {
+            opacity: 0.9; 
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            transform: translateY(-1px);
+        }
+        .grid-button:active:not(:disabled) {
+            opacity: 1;
+            box-shadow: none;
+            transform: translateY(0);
+        }
+        
+        /* 無効化されたボタンのスタイル */
+        .grid-button:disabled {
+            opacity: 0.5; 
+            cursor: not-allowed; 
+            transform: none; 
+            box-shadow: none;
+        }
+        
+        /* 非表示用クラス */
+        .hidden {
+            display: none !important;
+        }
+        
+        /* === YL/RL ディスプレイのスタイル変更 === */
+        
+        /* YL/RL の通常時の位置とスタイル */
+        .cell-a1-b3, .cell-c1-d3 { 
+            background-color: #FFFFFF; 
+            color: #374151;
+            /* 修正点4: ラベルのフォントサイズを vw で設定 */
+            font-size: min(5vw, 2rem); 
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+        .cell-a1-b3 { grid-column: 1 / 3; grid-row: 1 / 4; }
+        .cell-c1-d3 { grid-column: 3 / 5; grid-row: 1 / 4; }
+
+
+        /* スコアの大きなフォントサイズを定義 (通常モード用) */
+        .large-score-display {
+            /* 修正点5: スコアの大きなフォントサイズを vw で設定 */
+            font-size: min(12vw, 4.5rem); 
+            font-weight: 900; 
+            line-height: 1; 
+            transition: color 0.5s ease-out; 
+        }
+
+        /* YL/RL の電卓モード時の位置とスタイル */
+        .calc-display-yl { grid-column: 1 / 3; grid-row: 2 / 5; }
+        .calc-display-rl { grid-column: 3 / 5; grid-row: 2 / 5; } 
+
+        /* ディスプレイの基本スタイル */
+        .calculator-display {
+            background-color: #f3f4f6; 
+            color: #1f2937; 
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            align-items: center; 
+            padding: 1.5vw; /* 修正点6: パディングを vw で設定 */
+            text-align: center;
+            border: 2px solid #6b7280;
+            cursor: default;
+        }
+        
+        /* 電卓モードでの現在の入力値のフォントサイズを大きくする */
+        .calculator-display .current-value {
+            /* 修正点7: 電卓モードの入力値も vw で設定 */
+            font-size: min(12vw, 4.5rem); 
+            font-weight: 900; 
+            line-height: 1;
+        }
+
+        .calculator-display .variable-name {
+            /* 修正点8: 変数名のフォントサイズを vw で設定 */
+            font-size: min(3vw, 1rem);
+            color: #6b7280;
+            margin-bottom: 0.5rem;
+        }
+
+
+        /* 3. A4-A5 (Rabbit): 赤 (変更: #FF0000) */
+        .cell-a4-a5 { grid-column: 1 / 2; grid-row: 4 / 6; background-color: #FF0000; color: white; }
+        
+        /* 4. B4-B5 (Dormouse): 黄 */
+        .cell-b4-b5 { grid-column: 2 / 3; grid-row: 4 / 6; background-color: #fcd34d; color: #374151; }
+        
+        /* 5. C4-C5 (Cheshire): 青の強め、暗い、紫色に近い */
+        .cell-c4-c5 { grid-column: 3 / 4; grid-row: 4 / 6; background-color: #3730a3; color: white; } 
+        
+        /* 6. D4-D5 (March): 水色 */
+        .cell-d4-d5 { grid-column: 4 / 5; grid-row: 4 / 6; background-color: #0891b2; color: white; }
+
+        /* 7. A6-A7 (RANSOM): 赤 (変更: #FF0000) */
+        .cell-a6-a7 { grid-column: 1 / 2; grid-row: 6 / 8; background-color: #FF0000; color: white; }
+        
+        /* 8. B6-B7 (BINDER): 白 */
+        .cell-b6-b7 { grid-column: 2 / 3; grid-row: 6 / 8; background-color: #FFFFFF; color: #374151; }
+        
+        /* 9. C6-C7 (CRYPTER): 赤 (変更: #FF0000) */
+        .cell-c6-c7 { grid-column: 3 / 4; grid-row: 6 / 8; background-color: #FF0000; color: white; }
+        
+        /* 10. D6-D7 (GWC): 赤黒 */
+        .cell-d6-d7 { grid-column: 4 / 5; grid-row: 6 / 8; background-color: #991b1b; color: white; }
+
+        /* 11. A8-B8 (2300): 橙 */
+        .cell-a8-b8 { grid-column: 1 / 3; grid-row: 8 / 9; background-color: #f97316; color: white; }
+
+        /* 12. C8-D8 (2500): 橙 */
+        .cell-c8-d8 { grid-column: 3 / 5; grid-row: 8 / 9; background-color: #f97316; color: white; }
+
+        /* 13. A9-B9 (4300): 橙 */
+        .cell-a9-b9 { grid-column: 1 / 3; grid-row: 9 / 10; background-color: #f97316; color: white; }
+
+        /* 14. C9-D9 (5300): 橙 */
+        .cell-c9-d9 { grid-column: 3 / 5; grid-row: 9 / 10; background-color: #f97316; color: white; }
+
+        /* 15. A10-D10 (TURN CHANGE): 黄 */
+        .cell-a10-d10 { grid-column: 1 / 5; grid-row: 10 / 11; background-color: #facc15; color: #374151; }
+
+        /* 16. A11-D11 (RESET): 青 */
+        .cell-a11-d11 { grid-column: 1 / 5; grid-row: 11 / 12; background-color: #3b82f6; color: white; }
+        
+        
+        /* --- 電卓モードボタンの配置とスタイル --- */
+        
+        /* 電卓ボタンのベーススタイル */
+        .calc-button {
+            /* 修正点9: 電卓ボタンのフォントサイズを vw で設定 */
+            font-size: min(5vw, 1.5rem);
+            background-color: #FFFFFF; 
+            color: #1f2937; 
+        }
+        
+        /* Bボタンの色とフォントを調整 */
+        .calc-button.calc-pos-b5-d6 {
+            /* 修正点10: Bボタンのフォントサイズを vw で設定 */
+            font-size: min(7vw, 2.5rem); 
+        }
+        
+        /* イコールボタン (橙) */
+        .calc-equal {
+            background-color: #f97316; 
+            color: white;
+        }
+
+        /* もどるボタン (青) */
+        .calc-back {
+            background-color: #3b82f6; 
+            color: white;
+            grid-column: 1 / 5;
+            /* 修正点11: もどるボタンのフォントサイズを vw で設定 */
+            font-size: min(5vw, 1.5rem);
+        }
+
+
+        /* 電卓ボタンのグリッド配置 (A5からD11) */
+        .calc-pos-a5-a6 { grid-column: 1 / 2; grid-row: 5 / 7; } /* +- */
+        .calc-pos-b5-d6 { grid-column: 2 / 5; grid-row: 5 / 7; } /* B (変数B表示) */
+        .calc-pos-a7 { grid-column: 1 / 2; grid-row: 7 / 8; } /* 7 */
+        .calc-pos-b7 { grid-column: 2 / 3; grid-row: 7 / 8; } /* 8 */
+        .calc-pos-c7 { grid-column: 3 / 4; grid-row: 7 / 8; } /* 9 */
+        .calc-pos-d7 { grid-column: 4 / 5; grid-row: 7 / 8; } /* C */
+        .calc-pos-a8 { grid-column: 1 / 2; grid-row: 8 / 9; } /* 4 */
+        .calc-pos-b8 { grid-column: 2 / 3; grid-row: 8 / 9; } /* 5 */
+        .calc-pos-c8 { grid-column: 3 / 4; grid-row: 8 / 9; } /* 6 */
+        .calc-pos-d8 { grid-column: 4 / 5; grid-row: 8 / 9; } /* + */
+        .calc-pos-a9 { grid-column: 1 / 2; grid-row: 9 / 10; } /* 1 */
+        .calc-pos-b9 { grid-column: 2 / 3; grid-row: 9 / 10; } /* 2 */
+        .calc-pos-c9 { grid-column: 3 / 4; grid-row: 9 / 10; } /* 3 */
+        .calc-pos-d9 { grid-column: 4 / 5; grid-row: 9 / 10; } /* - */
+        .calc-pos-a10 { grid-column: 1 / 2; grid-row: 10 / 11; } /* 0 */
+        .calc-pos-b10 { grid-column: 2 / 3; grid-row: 10 / 11; } /* 00 */
+        .calc-pos-c10 { grid-column: 3 / 4; grid-row: 10 / 11; } /* 000 */
+        .calc-pos-d10 { grid-column: 4 / 5; grid-row: 10 / 11; } /* = */
+        .calc-pos-a11-d11 { grid-column: 1 / 5; grid-row: 11 / 12; } /* もどる */
+
+    </style>
+</head>
+<body class="font-sans antialiased text-gray-700 m-0 p-0">
+
+    <div class="excel-grid">
+        <!-- A1-B3: 変数 YL の値 / 電卓ディスプレイ (YL操作時) -->
+        <!-- data-button-name="YL" を維持 -->
+        <button id="btn-a1-b3" class="grid-button cell-a1-b3" onclick="handleButtonClick('YL', event)" data-button-name="YL" data-group="original">
+            <!-- JavaScriptで値を設定 -->
+        </button>
+
+        <!-- C1-D3: 変数 RL の値 / 電卓ディスプレイ (RL操作時) -->
+        <!-- data-button-name="RL" を維持 -->
+        <button id="btn-c1-d3" class="grid-button cell-c1-d3" onclick="handleButtonClick('RL', event)" data-button-name="RL" data-group="original">
+            <!-- JavaScriptで値を設定 -->
+        </button>
+        
+        <!-- === 通常モード/GWCモード ボタン群 (data-group="original") === -->
+        <button class="grid-button cell-a4-a5" onclick="handleButtonClick('Rabbit', event)" data-internal-id="①" data-group="original">Rabbit</button>
+        <button class="grid-button cell-b4-b5" onclick="handleButtonClick('Dormouse', event)" data-internal-id="②" data-group="original">Dormouse</button>
+        <button class="grid-button cell-c4-c5" onclick="handleButtonClick('Cheshire', event)" data-internal-id="③" data-group="original">Cheshire</button>
+        <button class="grid-button cell-d4-d5" onclick="handleButtonClick('March', event)" data-internal-id="④" data-group="original">March</button>
+
+        <button class="grid-button cell-a6-a7" onclick="handleButtonClick('RANSOM', event)" data-internal-id="⑤" data-group="original">RANSOM</button>
+        <button class="grid-button cell-b6-b7" onclick="handleButtonClick('BINDER', event)" data-internal-id="⑥" data-group="original">BINDER</button>
+        <button class="grid-button cell-c6-c7" onclick="handleButtonClick('CRYPTER', event)" data-internal-id="⑦" data-group="original">CRYPTER</button>
+        <!-- GWCボタン (モード切り替え/無効化対象) -->
+        <button class="grid-button cell-d6-d7" onclick="handleButtonClick('GWC', event)" data-button-name="GWC" data-group="original">GWC</button>
+
+        <!-- 8行目のボタン群 (RL減少対象) -->
+        <button class="grid-button cell-a8-b8" onclick="handleButtonClick('2300', event)" data-button-name="2300" data-group="original">2300</button>
+        <button class="grid-button cell-c8-d8" onclick="handleButtonClick('2500', event)" data-button-name="2500" data-group="original">2500</button>
+
+        <!-- 9行目のボタン群 (RL減少対象) -->
+        <button class="grid-button cell-a9-b9" onclick="handleButtonClick('4300', event)" data-button-name="4300" data-group="original">4300</button>
+        <button class="grid-button cell-c9-d9" onclick="handleButtonClick('5300', event)" data-button-name="5300" data-group="original">5300</button>
+
+        <!-- 10行目のボタン (無効化対象/解除ボタン) -->
+        <button class="grid-button cell-a10-d10" onclick="handleButtonClick('TURN CHANGE', event)" data-button-name="TURN CHANGE" data-group="original">TURN CHANGE</button>
+
+        <!-- 11行目のボタン (無効化対象/解除ボタン) -->
+        <button class="grid-button cell-a11-d11" onclick="handleButtonClick('RESET', event)" data-button-name="RESET" data-group="original">RESET</button>
+
+
+        <!-- === 電卓モード ボタン群 (data-group="calculator") === -->
+        <button id="calc-btn-pm" class="grid-button calc-button calc-pos-a5-a6 hidden" onclick="handleCalculatorInput('TOGGLE_SIGN')" data-group="calculator">±</button>
+        <button id="calc-btn-b" class="grid-button calc-button calc-pos-b5-d6 hidden" onclick="handleCalculatorInput('VARIABLE_B')" data-group="calculator"></button> 
+
+        <button class="grid-button calc-button calc-pos-a7 hidden" onclick="handleCalculatorInput('7')" data-group="calculator">7</button>
+        <button class="grid-button calc-button calc-pos-b7 hidden" onclick="handleCalculatorInput('8')" data-group="calculator">8</button>
+        <button class="grid-button calc-button calc-pos-c7 hidden" onclick="handleCalculatorInput('9')" data-group="calculator">9</button>
+        <button class="grid-button calc-button calc-pos-d7 hidden" onclick="handleCalculatorInput('CLEAR_B')" data-group="calculator">C</button>
+        
+        <button class="grid-button calc-button calc-pos-a8 hidden" onclick="handleCalculatorInput('4')" data-group="calculator">4</button>
+        <button class="grid-button calc-button calc-pos-b8 hidden" onclick="handleCalculatorInput('5')" data-group="calculator">5</button>
+        <button class="grid-button calc-button calc-pos-c8 hidden" onclick="handleCalculatorInput('6')" data-group="calculator">6</button>
+        <button class="grid-button calc-button calc-pos-d8 hidden" onclick="handleCalculatorInput('SET_PLUS')" data-group="calculator">+</button>
+        
+        <button class="grid-button calc-button calc-pos-a9 hidden" onclick="handleCalculatorInput('1')" data-group="calculator">1</button>
+        <button class="grid-button calc-button calc-pos-b9 hidden" onclick="handleCalculatorInput('2')" data-group="calculator">2</button>
+        <button class="grid-button calc-button calc-pos-c9 hidden" onclick="handleCalculatorInput('3')" data-group="calculator">3</button>
+        <button class="grid-button calc-button calc-pos-d9 hidden" onclick="handleCalculatorInput('SET_MINUS')" data-group="calculator">-</button>
+        
+        <button class="grid-button calc-button calc-pos-a10 hidden" onclick="handleCalculatorInput('0')" data-group="calculator">0</button>
+        <button class="grid-button calc-button calc-pos-b10 hidden" onclick="handleCalculatorInput('00')" data-group="calculator">00</button>
+        <button class="grid-button calc-button calc-pos-c10 hidden" onclick="handleCalculatorInput('000')" data-group="calculator">000</button>
+        
+        <button class="grid-button calc-button calc-equal calc-pos-d10 hidden" onclick="handleCalculatorInput('EQUALS')" data-group="calculator">=</button>
+        
+        <!-- 修正箇所: ボタンのテキストを「もどる」から「BACK」に変更しました -->
+        <button class="grid-button calc-back calc-pos-a11-d11 hidden" onclick="handleCalculatorInput('BACK_TO_NORMAL')" data-group="calculator">BACK</button>
+
+    </div>
+
+    <script>
+        // --- 変数の定義と初期値設定 ---
+        let YL = 8000;
+        let RL = 8000;
+        
+        // --- 電卓専用変数 ---
+        let varB = 0; // 変数B (初期値: 0)
+        let varPlusMinus = 2; // 変数+- (初期値: 1: +, 2: -)
+
+        // --- モード管理変数 ---
+        let currentMode = 'normal'; // 'normal', 'gwc', or 'calculator'
+        let targetVariable = null; // 'YL' or 'RL' (電卓モードで操作対象の変数)
+        
+        // 通常モード時のボタン無効化状態
+        let disabledButtons = new Set(); 
+        // GWCモード移行前の一時的なボタン無効化状態の保存
+        let savedDisabledButtons = new Set(); 
+        // GWCボタンが無効化されている状態 (①〜⑦のGWC消費時)
+        let isGWCDark = false; 
+
+        // YL/RL/その他定数 
+        const YL_DECREMENTS = { '①': 300, '②': 300, '③': 300, '④': 300, '⑤': 900, '⑥': 900, '⑦': 900 };
+        const YL_GWC_INCREMENTS = { '①': 1200, '②': 900, '③': 1500, '④': 600, '⑤': 2300, '⑥': 2300, '⑦': 2500 };
+        const RL_DECREMENTS = { '2300': 2300, '2500': 2500, '4300': 4300, '5300': 5300 };
+        const GWC_DISABLED_BUTTONS = ['YL', 'RL', '2300', '2500', '4300', '5300', 'TURN CHANGE', 'RESET'];
+
+        // --- 色の定義 (RGB配列) ---
+        const COLOR_GREEN = [0, 170, 0];       // 8000
+        const COLOR_YELLOW = [255, 204, 0];    // 4000
+        const COLOR_RED = [255, 0, 0];         // 2000
+        const COLOR_BLACK = [0, 0, 0];         // 0
+
+        /**
+         * 2つの色を線形補間する
+         * @param {number[]} color1 - [R, G, B] 配列 (ウェイト 1-w)
+         * @param {number[]} color2 - [R, G, B] 配列 (ウェイト w)
+         * @param {number} weight - 0から1の間の重み。0でcolor1、1でcolor2
+         * @returns {string} rgb() 形式の文字列
+         */
+        function interpolateColor(color1, color2, weight) {
+            const w1 = 1 - weight;
+            const w2 = weight;
+            const r = Math.round(color1[0] * w1 + color2[0] * w2);
+            const g = Math.round(color1[1] * w1 + color2[1] * w2);
+            const b = Math.round(color1[2] * w1 + color2[2] * w2);
+            return `rgb(${r}, ${g}, ${b})`;
+        }
+        
+        /**
+         * スコアに基づいてグラデーション色を計算する
+         * @param {number} score - 現在のスコア
+         * @returns {string} スコアに対応する rgb() 形式の色文字列
+         */
+        function getScoreColor(score) {
+            score = Math.max(0, score); // 0未満は0として扱う
+
+            if (score >= 8000) return `rgb(${COLOR_GREEN.join(',')})`;
+            if (score <= 0) return `rgb(${COLOR_BLACK.join(',')})`;
+            
+            // R1: Green -> Yellow (4001〜7999)
+            if (score > 4000 && score < 8000) {
+                // 4000(Yellow) -> 8000(Green)。8000に近づくほどGreenになる
+                const range = 8000 - 4000;
+                const weight = (score - 4000) / range; // 4000で0、8000で1
+                return interpolateColor(COLOR_YELLOW, COLOR_GREEN, weight);
+            }
+            if (score === 4000) return `rgb(${COLOR_YELLOW.join(',')})`;
+
+            // R2: Yellow -> Red (2001〜3999)
+            if (score > 2000 && score < 4000) {
+                // 2000(Red) -> 4000(Yellow)。4000に近づくほどYellowになる
+                const range = 4000 - 2000;
+                const weight = (score - 2000) / range; // 2000で0、4000で1
+                return interpolateColor(COLOR_RED, COLOR_YELLOW, weight);
+            }
+            if (score === 2000) return `rgb(${COLOR_RED.join(',')})`;
+
+            // R3: Red -> Black (1〜1999)
+            if (score > 0 && score < 2000) {
+                 // 0(Black) -> 2000(Red)。2000に近づくほどRedになる
+                const range = 2000 - 0;
+                const weight = score / range; // 0で0、2000で1
+                return interpolateColor(COLOR_BLACK, COLOR_RED, weight);
+            }
+
+            return `rgb(${COLOR_BLACK.join(',')})`; // 念のため
+        }
+
+
+        // --- 変数表示をボタンに反映させる関数 ---
+        function updateVariableLabels() {
+            // A1-B3がYL
+            const btnYL = document.getElementById('btn-a1-b3');
+            // C1-D3がRL
+            const btnRL = document.getElementById('btn-c1-d3'); 
+            const btnB = document.getElementById('calc-btn-b');
+            const btnPM = document.getElementById('calc-btn-pm');
+
+            if (currentMode === 'calculator') {
+                // --- 電卓モード時のYL/RLディスプレイ更新 ---
+                const safeYL = Math.max(0, YL);
+                const colorYL = getScoreColor(safeYL);
+                const ylDisplay = `
+                    <div class="variable-name">YOU</div> 
+                    <div class="current-value" style="color: ${colorYL};">${safeYL}</div>
+                `;
+                
+                const safeRL = Math.max(0, RL);
+                const colorRL = getScoreColor(safeRL);
+                const rlDisplay = `
+                    <div class="variable-name">RIVAL</div> 
+                    <div class="current-value" style="color: ${colorRL};">${safeRL}</div>
+                `;
+                
+                if (targetVariable === 'YL' && btnYL) {
+                    btnYL.innerHTML = ylDisplay;
+                    // YLディスプレイの位置とスタイルを電卓モード用に設定
+                    btnYL.className = 'grid-button calculator-display calc-display-yl';
+                } else if (targetVariable === 'RL' && btnRL) {
+                    btnRL.innerHTML = rlDisplay;
+                    // RLディスプレイの位置とスタイルを電卓モード用に設定
+                    btnRL.className = 'grid-button calculator-display calc-display-rl';
+                }
+                
+                // --- 変数B (Bボタン) の更新 ---
+                if (btnB) {
+                    // Bボタンのラベルは削除したため、値のみを表示
+                    btnB.innerHTML = `
+                        <div class="flex flex-col items-center justify-center h-full">
+                            <span class="text-4xl font-extrabold">${varB}</span>
+                        </div>
+                    `;
+                    btnB.disabled = true; // Bボタンは常に操作不可
+                }
+
+                // --- 変数± (±ボタン) の更新 ---
+                if (btnPM) {
+                    btnPM.textContent = varPlusMinus === 1 ? '+' : 'ー';
+                }
+                
+                return;
+            }
+            
+            // --- 通常/GWCモード時のYL/RL表示更新 ---
+            if (btnYL) {
+                const safeYL = Math.max(0, YL); 
+                const colorYL = getScoreColor(safeYL); // 色を計算
+                
+                btnYL.innerHTML = `
+                    <div class="flex flex-col items-center justify-center h-full">
+                        <span class="large-score-display" style="color: ${colorYL};">${safeYL}</span>
+                        <!-- 修正点12: YOU/RIVALのラベルサイズも vw で設定 -->
+                        <span class="text-base opacity-80 mt-1" style="color: #374151; font-size: min(3vw, 1rem);">YOU</span>
+                    </div>
+                `;
+                // クラスを元に戻す (A1-B3)
+                btnYL.className = 'grid-button cell-a1-b3';
+            }
+            if (btnRL) {
+                const safeRL = Math.max(0, RL); 
+                const colorRL = getScoreColor(safeRL); // 色を計算
+                
+                btnRL.innerHTML = `
+                    <div class="flex flex-col items-center justify-center h-full">
+                        <span class="large-score-display" style="color: ${colorRL};">${safeRL}</span>
+                        <!-- 修正点12: YOU/RIVALのラベルサイズも vw で設定 -->
+                        <span class="text-base opacity-80 mt-1" style="color: #374151; font-size: min(3vw, 1rem);">RIVAL</span>
+                    </div>
+                `;
+                // クラスを元に戻す (C1-D3)
+                btnRL.className = 'grid-button cell-c1-d3';
+            }
+        }
+        
+        // --- ボタンの表示/非表示と状態を更新する関数 ---
+        function updateButtonStates() {
+            const allButtons = document.querySelectorAll('.excel-grid .grid-button');
+
+            // --- ゲームオーバー判定 (YLまたはRLが0以下) ---
+            const isGameOver = YL <= 0 || RL <= 0;
+
+            allButtons.forEach(button => {
+                const buttonName = button.getAttribute('data-button-name');
+                const internalId = button.getAttribute('data-internal-id');
+                const group = button.getAttribute('data-group');
+                let isDisabled = false;
+                let isHidden = false;
+
+                if (currentMode === 'calculator') {
+                    // --- 電卓モード ---
+                    if (group === 'original') {
+                        // 元のボタンはすべて非表示
+                        isHidden = true;
+                    } else if (group === 'calculator') {
+                        // 電卓ボタンを表示
+                        isHidden = false;
+                    }
+                    
+                    // YL/RLのディスプレイボタンは非表示にしない
+                    if ((buttonName === 'YL' && targetVariable === 'YL') || (buttonName === 'RL' && targetVariable === 'RL')) {
+                        isHidden = false;
+                        isDisabled = true; // ディスプレイは操作不可
+                    } else if ((buttonName === 'YL' && targetVariable === 'RL') || (buttonName === 'RL' && targetVariable === 'YL')) {
+                        // 操作対象ではない方のYL/RLボタンは非表示
+                        isHidden = true;
+                    }
+
+                } else {
+                    // --- 通常モード または GWCモード ---
+                    if (group === 'calculator') {
+                        isHidden = true;
+                    } else { // group === 'original'
+                        isHidden = false;
+                        
+                        // 【ゲームオーバー判定】RESET以外をすべて無効化
+                        if (isGameOver) {
+                            isDisabled = (buttonName !== 'RESET');
+                        } 
+                        // ゲームオーバーではない場合の通常のロジック
+                        else if (currentMode === 'gwc') {
+                            // GWCモード中の状態判定
+                            if (GWC_DISABLED_BUTTONS.includes(buttonName)) {
+                                isDisabled = true;
+                            } else if (internalId && YL_DECREMENTS[internalId] !== undefined) {
+                                isDisabled = false;
+                            } else if (buttonName === 'GWC') {
+                                isDisabled = false;
+                            }
+                        } else { // currentMode === 'normal'
+                            // 通常モード中の状態判定
+                            if (internalId && YL_DECREMENTS[internalId] !== undefined) {
+                                isDisabled = disabledButtons.has(internalId);
+                            } else if (buttonName === 'GWC') {
+                                isDisabled = isGWCDark;
+                            } else {
+                                isDisabled = false;
+                            }
+                        }
+                    }
+                }
+                
+                button.disabled = isDisabled;
+                button.classList.toggle('hidden', isHidden);
+            });
+        }
+
+        // --- 電卓ボタンの入力処理 ---
+        function handleCalculatorInput(input) {
+            
+            // 最大値制限 
+            const MAX_VALUE = 999999999;
+            
+            // --- 数字入力 ---
+            if (!isNaN(parseInt(input)) && input.length === 1) { // 1, 2, ..., 9
+                const digit = parseInt(input, 10);
+                let newB = varB * 10 + digit;
+                if (newB <= MAX_VALUE) {
+                    varB = newB;
+                    updateVariableLabels();
+                } 
+            } 
+            // --- 0, 00, 000 の処理 ---
+            else if (['0', '00', '000'].includes(input)) {
+                let multiplier = 1;
+                let buttonName = input;
+                
+                if (buttonName === '0') {
+                    multiplier = 10;
+                } else if (buttonName === '00') {
+                    multiplier = 100;
+                } else if (buttonName === '000') {
+                    multiplier = 1000;
+                }
+
+                // 乗算を適用
+                let newB = varB * multiplier;
+
+                // 最初の入力が0の場合、そのまま0を維持 (例: 000を押しても0*1000=0)
+                if (varB === 0) {
+                    newB = 0; 
+                } else if (newB <= MAX_VALUE) {
+                    varB = newB;
+                    updateVariableLabels();
+                } 
+            }
+            // --- C (Clear) ---
+            else if (input === 'CLEAR_B') { 
+                varB = 0;
+                updateVariableLabels();
+            } 
+            // --- + / - 設定 ---
+            else if (input === 'SET_PLUS') {
+                varPlusMinus = 1; // +
+                updateVariableLabels();
+            } else if (input === 'SET_MINUS') {
+                varPlusMinus = 2; // -
+                updateVariableLabels();
+            }
+            // --- +/- トグル ---
+            else if (input === 'TOGGLE_SIGN') {
+                varPlusMinus = varPlusMinus === 1 ? 2 : 1;
+                updateVariableLabels();
+            }
+            // --- = (Equals) ---
+            else if (input === 'EQUALS') { 
+                let targetValue = (targetVariable === 'YL') ? YL : RL;
+                
+                let result = 0;
+                if (varPlusMinus === 1) { // +
+                    result = targetValue + varB;
+                } else { // - (2)
+                    result = targetValue - varB;
+                }
+
+                // ゼロを下限とする
+                result = Math.max(0, result);
+                
+                if (targetVariable === 'YL') {
+                    YL = result;
+                } else if (targetVariable === 'RL') {
+                    RL = result;
+                }
+
+                // 電卓モード終了とリセット
+                exitCalculatorMode();
+            } 
+            // --- もどる (Back to Normal) ---
+            else if (input === 'BACK_TO_NORMAL') { 
+                // 電卓モード終了とリセット
+                exitCalculatorMode();
+            }
+        }
+
+        // --- 電卓モードを終了し、変数をリセットして通常モードに戻る関数 ---
+        function exitCalculatorMode() {
+            // 変数B, 変数+- を初期数値に戻す
+            varB = 0;
+            varPlusMinus = 2;
+            
+            // モードを通常に戻す
+            currentMode = 'normal';
+            targetVariable = null;
+            
+            updateVariableLabels();
+            updateButtonStates();
+        }
+
+        // --- メインボタンクリック処理 ---
+        function handleButtonClick(cellName, event) {
+            const clickedButton = event.currentTarget;
+            const internalId = clickedButton.getAttribute('data-internal-id');
+            const buttonName = clickedButton.getAttribute('data-button-name');
+            
+            const gwcButton = document.querySelector('[data-button-name="GWC"]');
+            
+            // クリックされたボタンが無効化されていて、電卓モードのボタンでもGWCボタンでもない場合は処理を終了
+            if (clickedButton.disabled && currentMode !== 'calculator' && buttonName !== 'GWC') {
+                return;
+            }
+            
+            // --- YL/RL ボタンの処理 (電卓モードへの移行) ---
+            if (buttonName === 'YL' || buttonName === 'RL') {
+                // ゲームオーバー状態でない場合のみ電卓モードに移行
+                if ((YL > 0 && RL > 0) && (currentMode === 'normal' || currentMode === 'gwc')) {
+                    // 電卓モードへ移行
+                    currentMode = 'calculator';
+                    targetVariable = buttonName;
+                    
+                    // 電卓専用変数を初期化
+                    varB = 0;
+                    varPlusMinus = 2;
+
+                    updateVariableLabels(); // YL/RLの表示をディスプレイに切り替え、位置を変更
+                    updateButtonStates();   // ボタンの表示/非表示を切り替え
+                    
+                    return;
+                }
+            }
+
+            // --- GWCボタンの処理 ---
+            if (buttonName === 'GWC') {
+                if (currentMode === 'normal') {
+                    // 通常モード -> GWCモードへ
+                    currentMode = 'gwc';
+                    savedDisabledButtons = new Set(disabledButtons);
+                    disabledButtons.clear();
+                    
+                    if (gwcButton) {
+                        gwcButton.style.backgroundColor = '#3b82f6';
+                        gwcButton.style.color = 'white';
+                        gwcButton.textContent = 'BACK';
+                    }
+                    
+                    updateButtonStates();
+                    updateVariableLabels(); 
+
+                } else if (currentMode === 'gwc') {
+                    // GWCモード -> 通常モードへ (GWCボタンの切り替え操作)
+                    currentMode = 'normal';
+                    disabledButtons = savedDisabledButtons;
+                    
+                    if (gwcButton) {
+                        gwcButton.style.backgroundColor = '#991b1b'; 
+                        gwcButton.style.color = 'white';
+                        gwcButton.textContent = 'GWC';
+                    }
+
+                    updateButtonStates();
+                    updateVariableLabels(); 
+                }
+                return;
+            }
+            
+            // --- GWC/通常 モードでの能力ボタン(①〜⑦)の処理 ---
+            if (internalId && YL_DECREMENTS[internalId] !== undefined) {
+                if (currentMode === 'gwc') {
+                    // GWCモード中の動作
+                    const incrementValue = YL_GWC_INCREMENTS[internalId];
+                    YL += incrementValue;
+                    
+                    currentMode = 'normal';
+                    disabledButtons = savedDisabledButtons; 
+                    isGWCDark = true; 
+                    
+                    if (gwcButton) {
+                        gwcButton.style.backgroundColor = '#991b1b'; 
+                        gwcButton.style.color = 'white';
+                        gwcButton.textContent = 'GWC';
+                    }
+                    
+                    updateVariableLabels();
+                    updateButtonStates();
+                    
+                } else if (currentMode === 'normal') { 
+                    // 通常モード中の動作
+                    const decrementValue = YL_DECREMENTS[internalId];
+                    YL = Math.max(0, YL - decrementValue);
+                    disabledButtons.add(internalId);
+                    
+                    updateVariableLabels();
+                    updateButtonStates();
+                }
+                return;
+            } 
+            
+            // --- RL減少ボタン (2300, 2500, 4300, 5300) の処理 ---
+            if (buttonName && RL_DECREMENTS[buttonName] !== undefined) {
+                if (currentMode === 'normal') {
+                    const decrementValue = RL_DECREMENTS[buttonName];
+                    RL = Math.max(0, RL - decrementValue);
+                    
+                    updateVariableLabels();
+                    updateButtonStates(); // RLが0になったら更新が必要
+                }
+                return;
+            }
+
+            // --- TURN CHANGE / RESET ボタンの処理 (通常モードでのみ実行) ---
+            if (buttonName === 'TURN CHANGE' || buttonName === 'RESET') {
+                if (currentMode === 'normal') {
+                    isGWCDark = false; 
+                    
+                    if (gwcButton) {
+                         gwcButton.style.backgroundColor = '#991b1b'; 
+                         gwcButton.style.color = 'white';
+                         gwcButton.textContent = 'GWC';
+                    }
+                    
+                    if (buttonName === 'RESET') {
+                        YL = 8000;
+                        RL = 8000;
+                        disabledButtons.clear();
+                        updateVariableLabels();
+                    } else { // TURN CHANGE
+                        disabledButtons.clear();
+                        updateVariableLabels();
+                    }
+                    
+                    updateButtonStates();
+                }
+                return;
+            }
+        }
+
+        // ページロード時に変数の初期値をボタンに表示し、初期ボタン状態を設定
+        window.onload = () => {
+            updateVariableLabels();
+            updateButtonStates(); 
+        };
+    </script>
+</body>
+</html>
